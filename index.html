@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 집중력 측정기</title>
+    <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --focus-color: #2ECC71;
+            --distract-color: #E74C3C;
+            --away-color: #F1C40F;
+            --bg-color: #F5F7FA;
+        }
+
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 450px;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 1.6rem;
+            color: #2C3E50;
+            margin-bottom: 25px;
+            font-weight: 700;
+        }
+
+        #webcam-wrapper {
+            position: relative;
+            width: 320px;
+            height: 320px;
+            margin: 0 auto 20px;
+            border-radius: 20px;
+            border: 8px solid #E0E0E0;
+            overflow: hidden;
+            background: #000;
+            transition: all 0.3s ease;
+        }
+
+        canvas {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover;
+        }
+
+        /* 메시지 박스 스타일 */
+        #message-box {
+            font-size: 1.2rem;
+            font-weight: 700;
+            margin: 15px 0;
+            min-height: 1.5rem;
+            color: #34495E;
+        }
+
+        #status-badge {
+            display: inline-block;
+            padding: 6px 15px;
+            border-radius: 8px;
+            background: #BDC3C7;
+            color: white;
+            font-size: 0.9rem;
+            margin-bottom: 10px;
+        }
+
+        .start-btn {
+            background: #3498DB;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            border-radius: 15px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            transition: all 0.2s;
+        }
+
+        .start-btn:hover { background: #2980B9; transform: scale(1.02); }
+
+        .prediction-list { margin-top: 25px; text-align: left; }
+        .label-row { margin-bottom: 12px; }
+        .label-info { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 0.85rem; color: #7F8C8D; }
+        .bar-bg { background: #ECF0F1; border-radius: 10px; height: 6px; width: 100%; }
+        .bar-fill { height: 100%; background: #3498DB; width: 0%; border-radius: 10px; transition: width 0.2s; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📝 AI 집중력 측정기</h1>
+
+    <div id="webcam-wrapper">
+        <div id="loading-msg" style="color:white; margin-top: 140px;">카메라 로딩 대기 중...</div>
+    </div>
+
+    <div id="status-badge">분석 전</div>
+    <div id="message-box">버튼을 눌러 시작하세요!</div>
+
+    <button id="start-btn" class="start-btn" onclick="init()">분석 시작하기</button>
+
+    <div class="prediction-list" id="label-container"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+<script>
+    const URL = "https://teachablemachine.withgoogle.com/models/KucsWUm46/";
+
+    let model, webcam, maxPredictions;
+
+    async function init() {
+        const btn = document.getElementById("start-btn");
+        const msg = document.getElementById("loading-msg");
+        btn.disabled = true;
+        msg.innerText = "모델 불러오는 중...";
+
+        try {
+            model = await tmImage.load(URL + "model.json", URL + "metadata.json");
+            maxPredictions = model.getTotalClasses();
+
+            webcam = new tmImage.Webcam(320, 320, true);
+            await webcam.setup();
+            await webcam.play();
+            
+            window.requestAnimationFrame(loop);
+
+            document.getElementById("webcam-wrapper").innerHTML = "";
+            document.getElementById("webcam-wrapper").appendChild(webcam.canvas);
+            
+            const labelContainer = document.getElementById("label-container");
+            for (let i = 0; i < maxPredictions; i++) {
+                labelContainer.innerHTML += `
+                    <div class="label-row">
+                        <div class="label-info">
+                            <span>${model.getClassLabels()[i]}</span>
+                            <span id="percent-${i}">0%</span>
+                        </div>
+                        <div class="bar-bg"><div class="bar-fill" id="bar-${i}"></div></div>
+                    </div>`;
+            }
+            btn.style.display = "none";
+        } catch (e) {
+            alert("카메라를 켤 수 없습니다!");
+            btn.disabled = false;
+        }
+    }
+
+    async function loop() {
+        webcam.update();
+        await predict();
+        window.requestAnimationFrame(loop);
+    }
+
+    async function predict() {
+        const prediction = await model.predict(webcam.canvas);
+        let topClass = "";
+        let maxProb = 0;
+
+        for (let i = 0; i < maxPredictions; i++) {
+            const prob = (prediction[i].probability * 100).toFixed(0);
+            document.getElementById(`percent-${i}`).innerText = prob + "%";
+            document.getElementById(`bar-${i}`).style.width = prob + "%";
+
+            if (prediction[i].probability > maxProb) {
+                maxProb = prediction[i].probability;
+                topClass = prediction[i].className;
+            }
+        }
+
+        const badge = document.getElementById("status-badge");
+        const messageBox = document.getElementById("message-box");
+        const wrapper = document.getElementById("webcam-wrapper");
+        
+        badge.innerText = "현재 상태: " + topClass;
+
+        // --- 메시지 및 색상 로직 추가 ---
+        switch(topClass) {
+            case "집중":
+                messageBox.innerText = "잘 하고 있어요. 지금처럼 집중하세요! ✨";
+                messageBox.style.color = "var(--focus-color)";
+                wrapper.style.borderColor = "var(--focus-color)";
+                break;
+            case "딴짓":
+                messageBox.innerText = "어서 집중하세요! 🧐";
+                messageBox.style.color = "var(--distract-color)";
+                wrapper.style.borderColor = "var(--distract-color)";
+                break;
+            case "자리비움":
+                messageBox.innerText = "빨리 자리로 돌아오세요! 🏃‍♂️";
+                messageBox.style.color = "var(--away-color)";
+                wrapper.style.borderColor = "var(--away-color)";
+                break;
+            default:
+                messageBox.innerText = "상태를 분석 중입니다...";
+                messageBox.style.color = "#34495E";
+                wrapper.style.borderColor = "#E0E0E0";
+        }
+    }
+</script>
+</body>
+</html>
